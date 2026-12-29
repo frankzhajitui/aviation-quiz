@@ -1,5 +1,5 @@
 /* 航空题库 —— Service Worker（HTTPS 托管时可离线） */
-const CACHE = 'feizhiyi-offline-v1';
+const CACHE = 'feizhiyi-offline-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -10,7 +10,10 @@ const ASSETS = [
   './data/notes_20.js',
   './data/notes_21.js',
   './data/notes_24.js',
-  './manifest.webmanifest'
+  './manifest.webmanifest',
+  './icon-180.png',
+  './icon-192.png',
+  './icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {

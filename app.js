@@ -320,7 +320,7 @@ function renderQuestion() {
     '<button class="btn' + (col ? ' primary' : '') + '" onclick="toggleCollect()">' + (col ? '★ 已收藏' : '☆ 收藏') + '</button>' +
     '<button class="btn' + (unc ? ' primary' : '') + '" onclick="toggleUncertain()">' + (unc ? '已标记 不确定' : '标记 不确定') + '</button></div>';
 
-  h += '<details open><summary>答题卡</summary><div class="answer-card">';
+  h += '<details' + (window.innerWidth < 768 ? '' : ' open') + '><summary>答题卡</summary><div class="answer-card">';
   for (var j = 0; j < q.eids.length; j++) {
     var e2 = q.eids[j]; var aa = S.ans[e2];
     var cc = 'cell' + (aa ? (aa.ok ? ' ok' : ' bad') : '') + (j === q.idx ? ' cur' : '');
@@ -461,7 +461,7 @@ function renderExam() {
     '<button class="btn' + (unc ? ' primary' : '') + '" onclick="toggleUncertain()">' + (unc ? '已标记 不确定' : '标记 不确定') + '</button>' +
     '<button class="btn primary" onclick="submitExam()">交卷</button></div>';
 
-  h2 += '<details open><summary>答题卡</summary><div class="answer-card">';
+  h2 += '<details' + (window.innerWidth < 768 ? '' : ' open') + '><summary>答题卡</summary><div class="answer-card">';
   for (var j = 0; j < ex.eids.length; j++) {
     var e2 = ex.eids[j];
     var has = ex.answers[e2] != null;
