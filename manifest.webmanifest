@@ -1,0 +1,11 @@
+{
+  "name": "航空题库",
+  "short_name": "离线题库",
+  "description": "私照飞机 / 商照飞机 / 仪表等级 离线题库",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1f2a44",
+  "theme_color": "#1f2a44",
+  "lang": "zh-CN"
+}
