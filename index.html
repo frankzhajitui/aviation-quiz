@@ -19,7 +19,7 @@
   <div id="subjectTabs" class="tabs"></div>
   <div class="head-right">
     <span id="stats" class="stats"></span>
-    <button class="btn ghost" onclick="resetState()" title="清空本机学习记录">重置进度</button>
+    <button class="btn ghost" onclick="openSettings()" title="设置">⚙ 设置</button>
   </div>
 </header>
 <div class="layout">
@@ -27,6 +27,19 @@
   <main id="main"><div class="loading">加载中…</div></main>
 </div>
 <footer class="foot">本页面为个人离线学习用 · 数据来自原站题库（2026-12-29 抓取）· 图片/头像为原站 URL，需联网显示</footer>
+<div id="settingsMask" class="modal-mask" style="display:none" onclick="if(event.target===this)closeSettings()">
+  <div class="modal">
+    <div class="modal-head"><b>设置</b><button class="btn small" onclick="closeSettings()">关闭</button></div>
+    <div class="set-row"><span>深色模式</span><button id="themeBtn" class="btn small" onclick="toggleTheme()">已关闭</button></div>
+    <div class="set-row"><span>数据备份</span><span class="set-actions"><button class="btn small" onclick="exportProgress()">导出进度</button><button class="btn small" onclick="document.getElementById('importFile').click()">导入进度</button></span></div>
+    <h4>按科目重置进度</h4>
+    <p class="tip">章节练习列表的每个章节卡片上，还有「重置本章」按钮。</p>
+    <div class="set-row"><span>私照飞机</span><button class="btn small" onclick="resetSubject('20')">重置</button></div>
+    <div class="set-row"><span>商照飞机</span><button class="btn small" onclick="resetSubject('21')">重置</button></div>
+    <div class="set-row"><span>仪表等级</span><button class="btn small" onclick="resetSubject('24')">重置</button></div>
+  </div>
+</div>
+<input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importProgress(this)">
 <script src="data/core.js"></script>
 <script src="data/empmap.js"></script>
 <script src="app.js"></script>

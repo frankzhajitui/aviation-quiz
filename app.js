@@ -137,7 +137,9 @@ function renderMode() {
         if (subj.questions[a].sid === s.id) { cnt++; if (S.ans[subj.questions[a].eid]) dn++; }
       }
       var fn = mode === 'practice' ? 'openSection(' + s.id + ')' : 'startExam(\'test\',' + s.id + ')';
-      h += '<div class="card" onclick="' + fn + '"><div class="card-name">' + esc(s.name) + '</div><div class="card-sub">题目数 ' + cnt + (mode === 'practice' ? ' · 已做 ' + dn : '') + '</div></div>';
+      h += '<div class="card" onclick="' + fn + '"><div class="card-name">' + esc(s.name) + '</div><div class="card-sub">题目数 ' + cnt + (mode === 'practice' ? ' · 已做 ' + dn : '') + '</div>'
+        + (mode === 'practice' ? '<button class="sec-reset" onclick="event.stopPropagation();resetSection(' + s.id + ')">↺ 重置本章</button>' : '')
+        + '</div>';
     }
     h += '</div>';
   } else if (mode === 'exam') {
@@ -328,6 +330,7 @@ function renderQuestion() {
     '<button class="btn' + (col ? ' primary' : '') + '" onclick="toggleCollect()">' + (col ? '★ 已收藏' : '☆ 收藏') + '</button>' +
     '<button class="btn' + (unc ? ' primary' : '') + '" onclick="toggleUncertain()">' + (unc ? '已标记 不确定' : '标记 不确定') + '</button></div>';
 
+  h += '<div class="swipe-hint">← 左右滑动可翻页 →</div>';
   h += '<details' + (window.innerWidth < 768 ? '' : ' open') + '><summary>答题卡</summary><div class="answer-card">';
   for (var j = 0; j < q.eids.length; j++) {
     var e2 = q.eids[j]; var aa = S.ans[e2];
@@ -336,7 +339,8 @@ function renderQuestion() {
   }
   h += '</div></details></div>';
 
-  h += renderComments(eid);
+  if (a) h += renderComments(eid);
+  else h += '<div class="muted" style="margin-top:14px">💬 作答后可查看评论区</div>';
   main.innerHTML = h;
   window.scrollTo(0, 0);
 }
@@ -467,7 +471,8 @@ function renderExam() {
     '<span class="spacer"></span>' +
     '<button class="btn' + (col ? ' primary' : '') + '" onclick="toggleCollect()">' + (col ? '★ 已收藏' : '☆ 收藏') + '</button>' +
     '<button class="btn' + (unc ? ' primary' : '') + '" onclick="toggleUncertain()">' + (unc ? '已标记 不确定' : '标记 不确定') + '</button>' +
-    '<button class="btn primary" onclick="submitExam()">交卷</button></div>';
+    '<button class="btn primary exam-submit" onclick="submitExam()">交卷</button></div>';
+  h2 += '<div class="swipe-hint">← 左右滑动可翻页 →</div>';
 
   h2 += '<details' + (window.innerWidth < 768 ? '' : ' open') + '><summary>答题卡</summary><div class="answer-card">';
   for (var j = 0; j < ex.eids.length; j++) {
@@ -488,6 +493,112 @@ function resetState() {
   location.reload();
 }
 
+/* ---------- 触屏左右滑动翻页 ---------- */
+(function () {
+  var sx = 0, sy = 0, tracking = false;
+  document.addEventListener('touchstart', function (e) {
+    if (!view.q && !(view.exam && !view.exam.submitted)) return;
+    if (e.touches.length !== 1) return;
+    var tg = e.target;
+    if (tg && tg.closest && (!tg.closest('#main') || tg.closest('input,textarea,select'))) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; tracking = true;
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (!tracking) return;
+    tracking = false;
+    var t = e.changedTouches[0];
+    var dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (view.q) { if (dx < 0) qNext(); else qPrev(); }
+    else if (view.exam && !view.exam.submitted) { if (dx < 0) examNext(); else examPrev(); }
+  }, { passive: true });
+})();
+
+/* ---------- 导出 / 导入进度 ---------- */
+function exportProgress() {
+  var payload = { app: 'aviation-quiz', kind: 'progress', version: 1, exportedAt: new Date().toISOString(), state: S };
+  var blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  var d = new Date();
+  a.href = url;
+  a.download = '航空题库-进度-' + d.getFullYear() + ('0' + (d.getMonth() + 1)).slice(-2) + ('0' + d.getDate()).slice(-2) + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+}
+
+function importProgress(el) {
+  var f = el.files && el.files[0];
+  if (!f) return;
+  var rd = new FileReader();
+  rd.onload = function () {
+    try {
+      var j = JSON.parse(String(rd.result));
+      var st = (j && j.state) ? j.state : j;
+      if (!st || typeof st !== 'object' || !st.ans || typeof st.ans !== 'object') throw new Error('文件格式不对');
+      var n = Object.keys(st.ans).length;
+      if (!confirm('将导入 ' + n + ' 条答题记录，并覆盖当前进度/错题/收藏/不确定题。继续？')) { el.value = ''; return; }
+      S = {
+        cid: (st.cid === '20' || st.cid === '21' || st.cid === '24') ? st.cid : S.cid,
+        ans: st.ans || {},
+        wrong: Array.isArray(st.wrong) ? st.wrong : [],
+        collect: Array.isArray(st.collect) ? st.collect : [],
+        uncertain: Array.isArray(st.uncertain) ? st.uncertain : [],
+        seeded: st.seeded || S.seeded
+      };
+      save(); render();
+      alert('已导入：' + n + ' 条答题记录');
+    } catch (e) { alert('导入失败：' + (e && e.message || e)); }
+    el.value = '';
+  };
+  rd.readAsText(f);
+}
+
+/* ---------- 设置 / 深色模式 / 重置 ---------- */
+function currentTheme() { try { return localStorage.getItem('fy_theme') === 'dark' ? 'dark' : 'light'; } catch (e) { return 'light'; } }
+function applyTheme(t) {
+  document.documentElement.classList.toggle('dark', t === 'dark');
+  var mt = document.querySelector('meta[name="theme-color"]');
+  if (mt) mt.setAttribute('content', t === 'dark' ? '#0b1018' : '#1f2a44');
+}
+function updateThemeBtn() { var b = document.getElementById('themeBtn'); if (b) b.textContent = currentTheme() === 'dark' ? '已开启' : '已关闭'; }
+function toggleTheme() {
+  var t = currentTheme() === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('fy_theme', t); } catch (e) {}
+  applyTheme(t); updateThemeBtn();
+}
+function openSettings() { var m = document.getElementById('settingsMask'); if (m) m.style.display = 'flex'; updateThemeBtn(); }
+function closeSettings() { var m = document.getElementById('settingsMask'); if (m) m.style.display = 'none'; }
+
+function resetSessionBySet(set, label) {
+  if (!confirm('确定重置「' + label + '」的学习进度吗？\n该范围的答题记录、错题、收藏、不确定题会被清空。')) return false;
+  Object.keys(S.ans).forEach(function (k) { if (set.has(Number(k))) delete S.ans[k]; });
+  S.wrong = S.wrong.filter(function (e) { return !set.has(e); });
+  S.collect = S.collect.filter(function (e) { return !set.has(e); });
+  S.uncertain = S.uncertain.filter(function (e) { return !set.has(e); });
+  save(); render();
+  return true;
+}
+function resetSubject(cid) {
+  var subj = CORE.subjects[cid];
+  var set = new Set(subj.questions.map(function (q) { return q.eid; }));
+  resetSessionBySet(set, subj.name + '（整个科目）');
+}
+function resetSection(sid) {
+  var subj = CORE.subjects[S.cid];
+  var sec = (subj.sections.practice || []).find(function (x) { return x.id === sid; });
+  var set = new Set();
+  subj.questions.forEach(function (q) { if (q.sid === sid) set.add(q.eid); });
+  if (!set.size) return;
+  var any = Object.keys(S.ans).some(function (k) { return set.has(Number(k)); }) ||
+    S.wrong.some(function (e) { return set.has(e); }) ||
+    S.collect.some(function (e) { return set.has(e); }) ||
+    S.uncertain.some(function (e) { return set.has(e); });
+  if (!any) { alert('该章节还没有做题记录'); return; }
+  resetSessionBySet(set, (sec ? sec.name : '') + ' 章节');
+}
+
 /* ---------- 启动 ---------- */
+applyTheme(currentTheme());
 render();
 loadNotesFor(S.cid).then(function () { render(); });
