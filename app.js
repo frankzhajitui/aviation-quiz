@@ -21,6 +21,7 @@ var notes = null;
 var notesCid = null;
 var view = { mode: 'practice' };
 var timer = null;
+var autoNextTimer = null;
 var _qmapCid = null;
 var QMAP = {};
 
@@ -246,6 +247,13 @@ function chooseOpt(i) {
   S.ans[eid] = { ch: ch, ok: ok, ts: Date.now() };
   if (!ok && S.wrong.indexOf(eid) < 0) S.wrong.push(eid);
   save(); render();
+  if (ok) {
+    if (autoNextTimer) clearTimeout(autoNextTimer);
+    autoNextTimer = setTimeout(function () {
+      autoNextTimer = null;
+      if (view.q && view.q.eids[view.q.idx] === eid) qNext();
+    }, 1000);
+  }
 }
 
 function toggleCollect() {
@@ -305,7 +313,7 @@ function renderQuestion() {
   h += '</div>';
 
   if (a) {
-    h += '<div class="result ' + (a.ok ? 'ok' : 'bad') + '">' + (a.ok ? '✓ 回答正确' : ('✗ 回答错误，正确答案：' + esc(qq.ans))) + '</div>';
+    h += '<div class="result ' + (a.ok ? 'ok' : 'bad') + '">' + (a.ok ? '✓ 回答正确，1 秒后自动下一题' : ('✗ 回答错误，正确答案：' + esc(qq.ans))) + '</div>';
     if (qq.ana) h += '<div class="analysis"><b>解析</b>\n' + esc(qq.ana) + '</div>';
     if (qq.aimg && qq.aimg.length) h += qq.aimg.map(function (u) { return '<img class="qimg" src="' + esc(u) + '" alt="">'; }).join('');
   }
