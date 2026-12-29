@@ -24,6 +24,20 @@ var timer = null;
 var autoNextTimer = null;
 var _qmapCid = null;
 var QMAP = {};
+var MUST = window.__MUST || null;
+var _mustCid = null, _mustMap = null;
+function mustMap() {
+  if (_mustCid !== S.cid) {
+    _mustMap = {};
+    var arr = (MUST && MUST.ids && MUST.ids[S.cid]) || [];
+    for (var i = 0; i < arr.length; i++) _mustMap[arr[i]] = 1;
+    _mustCid = S.cid;
+  }
+  return _mustMap;
+}
+function isMust(eid) { return !!mustMap()[eid]; }
+function mustCount() { return (MUST && MUST.ids && MUST.ids[S.cid]) ? MUST.ids[S.cid].length : 0; }
+function toggleMustOnly() { S.mustOnly = !S.mustOnly; save(); render(); }
 
 function $(id) { return document.getElementById(id); }
 function esc(s) {
@@ -41,6 +55,7 @@ function loadState() {
   if (!st.collect) st.collect = [];
   if (!st.uncertain) st.uncertain = [];
   if (!st.seeded) st.seeded = {};
+  if (st.mustOnly === undefined) st.mustOnly = false;
   for (var i = 0; i < CIDS.length; i++) {
     var c = CIDS[i];
     if (!st.seeded[c]) {
@@ -128,13 +143,14 @@ function renderMode() {
   if (mode === 'practice' || mode === 'test') {
     h += '<h2>' + (mode === 'practice' ? '章节练习' : '章节小考') + '</h2>';
     if (mode === 'test') h += '<p class="tip">每卷随机抽取 ' + subj.examinfo.number + ' 题，限时 ' + Math.round(subj.examinfo.time / 60) + ' 分钟，' + (subj.examinfo.score || 60) + ' 分及格。</p>';
+    h += '<div class="must-bar"><button class="btn small' + (S.mustOnly ? ' primary' : '') + '" onclick="toggleMustOnly()">' + (S.mustOnly ? '✓ 只做必做' : '只做必做') + '</button><span class="muted">' + (S.mustOnly ? '只显示必做题（' + mustCount() + ' 题）' : '显示全部题目（' + subj.questions.length + ' 题）') + '</span></div>';
     h += '<div class="grid">';
     var secs = subj.sections.practice || [];
     for (var i = 0; i < secs.length; i++) {
       var s = secs[i];
       var cnt = 0, dn = 0;
       for (var a = 0; a < subj.questions.length; a++) {
-        if (subj.questions[a].sid === s.id) { cnt++; if (S.ans[subj.questions[a].eid]) dn++; }
+        if (subj.questions[a].sid === s.id && (!S.mustOnly || isMust(subj.questions[a].eid))) { cnt++; if (S.ans[subj.questions[a].eid]) dn++; }
       }
       var fn = mode === 'practice' ? 'openSection(' + s.id + ')' : 'startExam(\'test\',' + s.id + ')';
       h += '<div class="card" onclick="' + fn + '"><div class="card-name">' + esc(s.name) + '</div><div class="card-sub">题目数 ' + cnt + (mode === 'practice' ? ' · 已做 ' + dn : '') + '</div>'
@@ -153,7 +169,7 @@ function renderMode() {
     var ns = subj.sections.new || [];
     for (var n = 0; n < ns.length; n++) {
       var sec = ns[n];
-      var ids = subj.newIds.filter(function (e) { var q = getQ(e); return q && q.sid === sec.id; });
+      var ids = subj.newIds.filter(function (e) { var q = getQ(e); return q && q.sid === sec.id && (!S.mustOnly || isMust(e)); });
       h += '<div class="card" onclick="openNew(' + sec.id + ')"><div class="card-name">' + esc(sec.name) + '</div><div class="card-sub">' + ids.length + ' 道新题</div></div>';
     }
     h += '</div>';
@@ -166,7 +182,9 @@ function renderMode() {
       var chs = node.child || [];
       for (var c2 = 0; c2 < chs.length; c2++) {
         var ch = chs[c2];
-        h += '<div class="card" onclick="openEmp(' + ch.id + ')"><div class="card-name">' + esc(ch.name) + '</div><div class="card-sub">' + (ch.number || '') + ' 题</div></div>';
+        var nshow = ch.number || '';
+        if (S.mustOnly) { var ee = ((window.__EMP || {})[ch.id] && window.__EMP[ch.id].eids) || []; nshow = ee.filter(function (x) { return isMust(x); }).length; }
+        h += '<div class="card" onclick="openEmp(' + ch.id + ')"><div class="card-name">' + esc(ch.name) + '</div><div class="card-sub">' + nshow + ' 题</div></div>';
       }
       h += '</div>';
     }
@@ -203,13 +221,13 @@ function openQuestionList(eids, title) {
 function openSection(sid) {
   var subj = CORE.subjects[S.cid];
   var sec = (subj.sections.practice || []).find(function (x) { return x.id === sid; });
-  var eids = subj.questions.filter(function (q) { return q.sid === sid; }).map(function (q) { return q.eid; });
+  var eids = subj.questions.filter(function (q) { return q.sid === sid && (!S.mustOnly || isMust(q.eid)); }).map(function (q) { return q.eid; });
   openQuestionList(eids, '章节练习 · ' + (sec ? sec.name : ''));
 }
 function openNew(sid) {
   var subj = CORE.subjects[S.cid];
   var sec = (subj.sections.new || []).find(function (x) { return x.id === sid; });
-  var eids = subj.newIds.filter(function (e) { var q = getQ(e); return q && q.sid === sid; });
+  var eids = subj.newIds.filter(function (e) { var q = getQ(e); return q && q.sid === sid && (!S.mustOnly || isMust(e)); });
   openQuestionList(eids, '新题速递 · ' + (sec ? sec.name : ''));
 }
 function empLeaf(epid) {
@@ -223,7 +241,7 @@ function empLeaf(epid) {
 function openEmp(epid) {
   var emp = window.__EMP || {};
   var ids = (emp[epid] && emp[epid].eids) || [];
-  var eids = ids.filter(function (e) { return !!getQ(e); });
+  var eids = ids.filter(function (e) { return !!getQ(e) && (!S.mustOnly || isMust(e)); });
   var leaf = empLeaf(epid);
   openQuestionList(eids, '考点攻克 · ' + (leaf ? (leaf.no + ' ' + leaf.name) : epid));
 }
@@ -358,10 +376,10 @@ function startExam(kind, sectionId) {
   var eids, title;
   if (kind === 'test') {
     var sec = (subj.sections.practice || []).find(function (x) { return x.id === sectionId; });
-    eids = sample(subj.questions.filter(function (q) { return q.sid === sectionId; }).map(function (q) { return q.eid; }), ex.number || 100);
+    eids = sample(subj.questions.filter(function (q) { return q.sid === sectionId && (!S.mustOnly || isMust(q.eid)); }).map(function (q) { return q.eid; }), ex.number || 100);
     title = '章节小考 · ' + (sec ? sec.name : '');
   } else {
-    eids = sample(subj.questions.map(function (q) { return q.eid; }), ex.number || 100);
+    eids = sample(subj.questions.filter(function (q) { return !S.mustOnly || isMust(q.eid); }).map(function (q) { return q.eid; }), ex.number || 100);
     title = '智能模考';
   }
   clearInterval(timer);
@@ -544,7 +562,8 @@ function importProgress(el) {
         wrong: Array.isArray(st.wrong) ? st.wrong : [],
         collect: Array.isArray(st.collect) ? st.collect : [],
         uncertain: Array.isArray(st.uncertain) ? st.uncertain : [],
-        seeded: st.seeded || S.seeded
+        seeded: st.seeded || S.seeded,
+        mustOnly: !!st.mustOnly
       };
       save(); render();
       alert('已导入：' + n + ' 条答题记录');
