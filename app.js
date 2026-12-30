@@ -38,6 +38,7 @@ function mustMap() {
 function isMust(eid) { return !!mustMap()[eid]; }
 function mustCount() { return (MUST && MUST.ids && MUST.ids[S.cid]) ? MUST.ids[S.cid].length : 0; }
 function toggleMustOnly() { S.mustOnly = !S.mustOnly; save(); render(); }
+function toggleRecite() { S.recite = !S.recite; save(); render(); }
 
 function $(id) { return document.getElementById(id); }
 function esc(s) {
@@ -56,6 +57,7 @@ function loadState() {
   if (!st.uncertain) st.uncertain = [];
   if (!st.seeded) st.seeded = {};
   if (st.mustOnly === undefined) st.mustOnly = false;
+  if (st.recite === undefined) st.recite = false;
   for (var i = 0; i < CIDS.length; i++) {
     var c = CIDS[i];
     if (!st.seeded[c]) {
@@ -143,7 +145,7 @@ function renderMode() {
   if (mode === 'practice' || mode === 'test') {
     h += '<h2>' + (mode === 'practice' ? '章节练习' : '章节小考') + '</h2>';
     if (mode === 'test') h += '<p class="tip">每卷随机抽取 ' + subj.examinfo.number + ' 题，限时 ' + Math.round(subj.examinfo.time / 60) + ' 分钟，' + (subj.examinfo.score || 60) + ' 分及格。</p>';
-    h += '<div class="must-bar"><button class="btn small' + (S.mustOnly ? ' primary' : '') + '" onclick="toggleMustOnly()">' + (S.mustOnly ? '✓ 只做必做' : '只做必做') + '</button><span class="muted">' + (S.mustOnly ? '只显示必做题（' + mustCount() + ' 题）' : '显示全部题目（' + subj.questions.length + ' 题）') + '</span></div>';
+    h += '<div class="must-bar"><button class="btn small' + (S.mustOnly ? ' primary' : '') + '" onclick="toggleMustOnly()">' + (S.mustOnly ? '✓ 只做必做' : '只做必做') + '</button><button class="btn small' + (S.recite ? ' primary' : '') + '" onclick="toggleRecite()">' + (S.recite ? '✓ 背题' : '背题') + '</button><span class="muted">' + (S.mustOnly ? '只显示必做题（' + mustCount() + ' 题）' : '显示全部题目（' + subj.questions.length + ' 题）') + (S.recite ? ' · 背题：直接显示答案与解析' : '') + '</span></div>';
     h += '<div class="grid">';
     var secs = subj.sections.practice || [];
     for (var i = 0; i < secs.length; i++) {
@@ -258,6 +260,7 @@ function qNext() { if (view.q && view.q.idx < view.q.eids.length - 1) { view.q.i
 
 function chooseOpt(i) {
   if (!view.q) return;
+  if (S.recite) return;
   var eid = view.q.eids[view.q.idx];
   if (S.ans[eid]) return;
   var qq = getQ(eid);
@@ -317,8 +320,9 @@ function renderQuestion() {
   var qq = getQ(eid);
   if (!qq) { main.innerHTML = '<div class="empty">题目不存在</div>'; return; }
   var a = S.ans[eid];
+  var recite = !!S.recite;
 
-  var h = '<div class="qhead"><button class="btn small" onclick="backToList()">← 返回列表</button><span class="qtitle">' + esc(q.title) + '</span><span class="qcount">第 ' + (q.idx + 1) + ' / ' + q.eids.length + ' 题</span></div>';
+  var h = '<div class="qhead"><button class="btn small" onclick="backToList()">← 返回列表</button><span class="qtitle">' + esc(q.title) + (recite ? ' · 背题' : '') + '</span><span class="qcount">第 ' + (q.idx + 1) + ' / ' + q.eids.length + ' 题</span></div>';
   h += '<div class="panel">';
   h += '<div class="qstem">' + esc(qq.stem) + '</div>';
   if (qq.simg && qq.simg.length) h += qq.simg.map(function (u) { return '<img class="qimg" src="' + esc(u) + '" alt="">'; }).join('');
@@ -328,12 +332,17 @@ function renderQuestion() {
     var idx = qq.opts[i][0], txt = qq.opts[i][1];
     var cls = 'opt';
     if (a) { if (idx === qq.ans) cls += ' correct'; else if (idx === a.ch) cls += ' wrong'; }
-    h += '<button class="' + cls + '"' + (a ? ' disabled' : '') + ' onclick="chooseOpt(' + i + ')">' + esc(idx) + '. ' + esc(txt) + '</button>';
+    else if (recite && idx === qq.ans) cls += ' correct';
+    h += '<button class="' + cls + '"' + ((a || recite) ? ' disabled' : '') + ' onclick="chooseOpt(' + i + ')">' + esc(idx) + '. ' + esc(txt) + '</button>';
   }
   h += '</div>';
 
   if (a) {
     h += '<div class="result ' + (a.ok ? 'ok' : 'bad') + '">' + (a.ok ? '✓ 回答正确，1 秒后自动下一题' : ('✗ 回答错误，正确答案：' + esc(qq.ans))) + '</div>';
+    if (qq.ana) h += '<div class="analysis"><b>解析</b>\n' + esc(qq.ana) + '</div>';
+    if (qq.aimg && qq.aimg.length) h += qq.aimg.map(function (u) { return '<img class="qimg" src="' + esc(u) + '" alt="">'; }).join('');
+  } else if (recite) {
+    h += '<div class="result ok">📖 背题模式 · 正确答案：' + esc(qq.ans) + '</div>';
     if (qq.ana) h += '<div class="analysis"><b>解析</b>\n' + esc(qq.ana) + '</div>';
     if (qq.aimg && qq.aimg.length) h += qq.aimg.map(function (u) { return '<img class="qimg" src="' + esc(u) + '" alt="">'; }).join('');
   }
@@ -357,7 +366,7 @@ function renderQuestion() {
   }
   h += '</div></details></div>';
 
-  if (a) h += renderComments(eid);
+  if (a || recite) h += renderComments(eid);
   else h += '<div class="muted" style="margin-top:14px">💬 作答后可查看评论区</div>';
   main.innerHTML = h;
   window.scrollTo(0, 0);
@@ -563,7 +572,8 @@ function importProgress(el) {
         collect: Array.isArray(st.collect) ? st.collect : [],
         uncertain: Array.isArray(st.uncertain) ? st.uncertain : [],
         seeded: st.seeded || S.seeded,
-        mustOnly: !!st.mustOnly
+        mustOnly: !!st.mustOnly,
+        recite: !!st.recite
       };
       save(); render();
       alert('已导入：' + n + ' 条答题记录');
