@@ -1,5 +1,5 @@
 /* 航空题库 —— Service Worker（HTTPS 托管时可离线） */
-const CACHE = 'feizhiyi-offline-v13';
+const CACHE = 'feizhiyi-offline-v14';
 const ASSETS = [
   './',
   './index.html',
@@ -20,7 +20,7 @@ const ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE).then((cache) =>
-      Promise.all(ASSETS.map((a) => cache.add(a).catch(() => null)))
+      Promise.all(ASSETS.map((a) => cache.add(new Request(a, { cache: 'reload' })).catch(() => null)))
     ).then(() => self.skipWaiting())
   );
 });
