@@ -1,5 +1,5 @@
 /* 航空题库 —— Service Worker（HTTPS 托管时可离线） */
-const CACHE = 'feizhiyi-offline-v8';
+const CACHE = 'feizhiyi-offline-v12';
 const ASSETS = [
   './',
   './index.html',

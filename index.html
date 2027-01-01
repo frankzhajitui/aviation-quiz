@@ -32,6 +32,11 @@
     <div class="modal-head"><b>设置</b><button class="btn small" onclick="closeSettings()">关闭</button></div>
     <div class="set-row"><span>深色模式</span><button id="themeBtn" class="btn small" onclick="toggleTheme()">已关闭</button></div>
     <div class="set-row"><span>数据备份</span><span class="set-actions"><button class="btn small" onclick="exportProgress()">导出进度</button><button class="btn small" onclick="document.getElementById('importFile').click()">导入进度</button></span></div>
+    <h4>GitHub 云存档（自动同步）</h4>
+    <div class="set-row" style="border-bottom:0;padding-bottom:2px"><span>访问令牌（Token）</span><button class="btn small" onclick="clearGhToken()">清除令牌</button></div>
+    <input id="ghTokenInput" class="gh-input" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_… 或 github_pat_…" onchange="saveGhToken()">
+    <p class="tip">令牌只保存在本设备浏览器（localStorage），不会写进仓库或上传到别处。保存后自动同步：改动约 2 秒后合并上传到云端，打开页面时先拉取云端并合并。仓库 frankzhajitui/aviation-quiz · sync/progress.json（公开可见）。建议用 fine-grained token：只选本仓库，Contents 选 Read and write。</p>
+    <div id="cloudStatus" class="muted"></div>
     <h4>按科目重置进度</h4>
     <p class="tip">章节练习列表的每个章节卡片上，还有「重置本章」按钮。</p>
     <div class="set-row"><span>私照飞机</span><button class="btn small" onclick="resetSubject('20')">重置</button></div>

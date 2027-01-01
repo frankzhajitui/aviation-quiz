@@ -225,3 +225,37 @@ html.dark .swipe-hint{color:#7d8aa1}
 @media (max-width: 768px){
   .must-bar .btn.small{min-height:36px;padding:5px 10px}
 }
+
+/* ---------- 云存档 token 输入框 ---------- */
+.gh-input{width:100%;box-sizing:border-box;padding:8px 10px;margin:4px 0 6px;border:1px solid #cfd8e6;border-radius:6px;font-size:13px;font-family:Consolas,Menlo,monospace;background:#fff;color:#222}
+.gh-input:focus{outline:2px solid #1a56db;outline-offset:1px}
+html.dark .gh-input{background:#1d2534;border-color:#3a475e;color:#cdd9ec}
+
+/* ---------- 章节进度绿色填充 ---------- */
+.card{position:relative;overflow:hidden}
+.card .prog-fill{position:absolute;left:0;top:0;bottom:0;background:#bfe8c8;z-index:0;pointer-events:none}
+.card.done .prog-fill{background:#7ccf8e}
+.card .card-name,.card .card-sub,.card .sec-reset{position:relative;z-index:1}
+html.dark .card .prog-fill{background:rgba(56,142,86,.28)}
+html.dark .card.done .prog-fill{background:rgba(64,160,96,.5)}
+
+/* ---------- 错误次数柱状图 ---------- */
+.err-sum{font-size:13px;color:#5a6b85;margin-bottom:2px}
+.err-chart{display:flex;align-items:stretch;margin:8px 0 6px}
+.err-yaxis{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;font-size:11px;color:#8a94a6;padding:20px 6px 24px 0;min-width:42px}
+.err-plot{flex:1;min-width:0;border-left:1.5px solid #b9c5d8;border-bottom:1.5px solid #b9c5d8;padding:20px 8px 0 10px}
+.err-cols{display:flex;align-items:flex-end;gap:10px;min-height:168px;overflow-x:auto}
+.err-col{flex:0 0 auto;min-width:46px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;cursor:pointer;border-radius:6px 6px 0 0;padding:0 2px}
+.err-col.sel{background:rgba(26,86,219,.08)}
+.err-bar{width:30px;background:#8fb0e8;border-radius:4px 4px 0 0;position:relative}
+.err-col.sel .err-bar{background:#1a56db}
+.err-val{position:absolute;top:-17px;left:50%;transform:translateX(-50%);font-size:11px;color:#33415c;white-space:nowrap}
+.err-xlab{font-size:11px;color:#465777;margin-top:6px;white-space:nowrap}
+.err-actions{margin-top:10px}
+html.dark .err-sum,html.dark .err-yaxis{color:#9fb0c8}
+html.dark .err-val{color:#c9d5ea}
+html.dark .err-xlab{color:#a9b8d0}
+html.dark .err-plot{border-color:#3a475e}
+html.dark .err-bar{background:#3d5f9a}
+html.dark .err-col.sel .err-bar{background:#5b8def}
+html.dark .err-col.sel{background:rgba(91,141,239,.16)}

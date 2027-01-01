@@ -12,6 +12,7 @@ var MODES = [
   { id: 'wrong', name: '错题' },
   { id: 'collect', name: '收藏' },
   { id: 'uncertaint', name: '不确定题' },
+  { id: 'errcnt', name: '错误次数' },
   { id: 'zl', name: '考试大纲' },
   { id: 'bgexam', name: '真实考试模拟' }
 ];
@@ -40,6 +41,23 @@ function mustCount() { return (MUST && MUST.ids && MUST.ids[S.cid]) ? MUST.ids[S
 function toggleMustOnly() { S.mustOnly = !S.mustOnly; save(); render(); }
 function toggleRecite() { S.recite = !S.recite; save(); render(); }
 
+var errSel = {};
+function bumpWrong(eid) { if (!S.wrongCnt) S.wrongCnt = {}; S.wrongCnt[eid] = (S.wrongCnt[eid] || 0) + 1; }
+function toggleErrSel(k) { if (errSel[k]) delete errSel[k]; else errSel[k] = 1; render(); }
+function clearErrSel() { errSel = {}; render(); }
+function startErrSet() {
+  var subj = CORE.subjects[S.cid];
+  var wc = S.wrongCnt || {};
+  var eids = [], labels = [];
+  for (var i = 0; i < subj.questions.length; i++) {
+    var q = subj.questions[i];
+    if (errSel[wc[q.eid] || 0]) eids.push(q.eid);
+  }
+  if (!eids.length) { alert('请先点柱子勾选错误次数'); return; }
+  Object.keys(errSel).forEach(function (k) { if (errSel[k]) labels.push(k + ' 次'); });
+  openQuestionList(eids, '错误次数题集 · 错误 ' + labels.join('、'), 'errset');
+}
+
 function $(id) { return document.getElementById(id); }
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -58,6 +76,8 @@ function loadState() {
   if (!st.seeded) st.seeded = {};
   if (st.mustOnly === undefined) st.mustOnly = false;
   if (st.recite === undefined) st.recite = false;
+  if (!st.marks || typeof st.marks !== 'object') st.marks = {};
+  if (!st.tombs || typeof st.tombs !== 'object') st.tombs = {};
   for (var i = 0; i < CIDS.length; i++) {
     var c = CIDS[i];
     if (!st.seeded[c]) {
@@ -66,9 +86,14 @@ function loadState() {
       for (var j = 0; j < ws.length; j++) if (st.wrong.indexOf(ws[j]) < 0) st.wrong.push(ws[j]);
     }
   }
+  if (!st.wrongCnt || typeof st.wrongCnt !== 'object') {
+    st.wrongCnt = {};
+    for (var wk in st.ans) if (st.ans[wk] && st.ans[wk].ok === false) st.wrongCnt[wk] = 1;
+    for (var wj = 0; wj < st.wrong.length; wj++) if (!st.wrongCnt[st.wrong[wj]]) st.wrongCnt[st.wrong[wj]] = 1;
+  }
   return st;
 }
-function save() { try { localStorage.setItem('fy_state_v1', JSON.stringify(S)); } catch (e) {} }
+function save() { try { localStorage.setItem('fy_state_v1', JSON.stringify(S)); } catch (e) {} if (!cloudApplying) scheduleCloudSync(); }
 
 function getQ(eid) {
   if (_qmapCid !== S.cid) {
@@ -95,6 +120,7 @@ function switchCid(cid) {
   if (S.cid === cid) return;
   S.cid = cid; save();
   clearInterval(timer);
+  errSel = {};
   view = { mode: 'practice' };
   notes = null; notesCid = null;
   render();
@@ -155,7 +181,10 @@ function renderMode() {
         if (subj.questions[a].sid === s.id && (!S.mustOnly || isMust(subj.questions[a].eid))) { cnt++; if (S.ans[subj.questions[a].eid]) dn++; }
       }
       var fn = mode === 'practice' ? 'openSection(' + s.id + ')' : 'startExam(\'test\',' + s.id + ')';
-      h += '<div class="card" onclick="' + fn + '"><div class="card-name">' + esc(s.name) + '</div><div class="card-sub">题目数 ' + cnt + (mode === 'practice' ? ' · 已做 ' + dn : '') + '</div>'
+      var pct = cnt ? Math.round(dn / cnt * 100) : 0;
+      h += '<div class="card' + (pct >= 100 ? ' done' : '') + '" onclick="' + fn + '">'
+        + (dn ? '<div class="prog-fill" style="width:' + pct + '%"></div>' : '')
+        + '<div class="card-name">' + esc(s.name) + '</div><div class="card-sub">题目数 ' + cnt + (mode === 'practice' ? ' · 已做 ' + dn + ' · ' + pct + '%' : '') + '</div>'
         + (mode === 'practice' ? '<button class="sec-reset" onclick="event.stopPropagation();resetSection(' + s.id + ')">↺ 重置本章</button>' : '')
         + '</div>';
     }
@@ -201,9 +230,48 @@ function renderMode() {
     var arr = mode === 'wrong' ? S.wrong : (mode === 'collect' ? S.collect : S.uncertain);
     var valid = arr.filter(function (e) { return !!getQ(e); });
     var label = mode === 'wrong' ? '错题' : (mode === 'collect' ? '收藏' : '不确定题');
-    h += '<h2>' + label + '</h2><p class="tip">共 ' + valid.length + ' 题（保存在本机浏览器）</p>';
+    var tip = '共 ' + valid.length + ' 题（保存在本机浏览器）';
+    if (mode === 'wrong') tip += ' · 可重新作答，答对后移出错题本';
+    else if (mode === 'uncertaint') tip += ' · 可重新作答，答对后移出不确定题';
+    else tip += ' · 可重新作答';
+    h += '<h2>' + label + '</h2><p class="tip">' + tip + '</p>';
     if (!valid.length) h += '<div class="empty">暂无' + label + '</div>';
     else h += '<button class="btn primary" onclick="openList(\'' + mode + '\')">开始练习' + label + '</button>';
+  } else if (mode === 'errcnt') {
+    h += '<h2>错误次数</h2>';
+    h += '<p class="tip">按「答错次数」统计本科目：横轴 = 错误次数，纵轴 = 题目数量。错误次数是累计记录，刷新页面或重置进度都不会清零。点柱子可勾选，合成新题集练习。</p>';
+    var wc = S.wrongCnt || {};
+    var hist = {}, totalWrongQ = 0, totalWrongN = 0;
+    for (var qi = 0; qi < subj.questions.length; qi++) {
+      var qe = subj.questions[qi].eid; var cn = wc[qe] || 0;
+      if (cn > 0) { hist[cn] = (hist[cn] || 0) + 1; totalWrongQ++; totalWrongN += cn; }
+    }
+    if (!totalWrongQ) {
+      h += '<div class="empty">还没有错误记录。答错的题会自动累计「错误次数」。</div>';
+    } else {
+      var ks = Object.keys(hist).map(Number).sort(function (a, b) { return a - b; });
+      var maxN = 0;
+      for (var kk0 = 0; kk0 < ks.length; kk0++) if (hist[ks[kk0]] > maxN) maxN = hist[ks[kk0]];
+      h += '<div class="panel">';
+      h += '<div class="err-sum">共 ' + totalWrongQ + ' 题有错误记录，累计答错 ' + totalWrongN + ' 次</div>';
+      h += '<div class="err-chart"><div class="err-yaxis"><span>' + maxN + ' 题</span><span>' + Math.ceil(maxN / 2) + '</span><span>0</span></div>';
+      h += '<div class="err-plot"><div class="err-cols">';
+      for (var kk = 0; kk < ks.length; kk++) {
+        var k = ks[kk], num = hist[k];
+        var barH = Math.max(4, Math.round(num / maxN * 150));
+        var seld = !!errSel[k];
+        h += '<div class="err-col' + (seld ? ' sel' : '') + '" onclick="toggleErrSel(' + k + ')">' +
+          '<div class="err-bar" style="height:' + barH + 'px"><span class="err-val">' + num + '</span></div>' +
+          '<div class="err-xlab">' + (seld ? '☑' : '☐') + ' 错' + k + ' 次</div></div>';
+      }
+      h += '</div></div></div>';
+      var selN = 0;
+      Object.keys(errSel).forEach(function (k3) { if (!hist[k3]) delete errSel[k3]; else if (errSel[k3]) selN += hist[k3]; });
+      h += '<div class="err-actions">';
+      if (selN > 0) h += '<button class="btn primary" onclick="startErrSet()">开始练习所选（' + selN + ' 题）</button> <button class="btn small" onclick="clearErrSel()">取消选择</button>';
+      else h += '<span class="muted">点上面的柱子勾选错误次数（可多选），即可作为新题集练习</span>';
+      h += '</div></div>';
+    }
   } else if (mode === 'zl') {
     h += '<h2>考试大纲</h2><div class="outline">' + (subj.outline || '<p>暂无</p>') + '</div>';
   } else if (mode === 'bgexam') {
@@ -213,10 +281,10 @@ function renderMode() {
 }
 
 /* ---------- 题目列表入口 ---------- */
-function openQuestionList(eids, title) {
+function openQuestionList(eids, title, review) {
   if (!eids || !eids.length) { alert('暂无题目'); return; }
   clearInterval(timer);
-  view = { mode: view.mode, q: { eids: eids, idx: 0, title: title } };
+  view = { mode: view.mode, q: { eids: eids, idx: 0, title: title, review: review || null, ans: {} } };
   render(); window.scrollTo(0, 0);
 }
 
@@ -250,7 +318,7 @@ function openEmp(epid) {
 function openList(kind) {
   var arr = kind === 'wrong' ? S.wrong : (kind === 'collect' ? S.collect : S.uncertain);
   var eids = arr.filter(function (e) { return !!getQ(e); });
-  openQuestionList(eids, kind === 'wrong' ? '错题' : (kind === 'collect' ? '收藏' : '不确定题'));
+  openQuestionList(eids, kind === 'wrong' ? '错题' : (kind === 'collect' ? '收藏' : '不确定题'), kind);
 }
 function backToList() { clearInterval(timer); view = { mode: view.mode }; render(); }
 
@@ -261,14 +329,32 @@ function qNext() { if (view.q && view.q.idx < view.q.eids.length - 1) { view.q.i
 function chooseOpt(i) {
   if (!view.q) return;
   if (S.recite) return;
-  var eid = view.q.eids[view.q.idx];
-  if (S.ans[eid]) return;
+  var q = view.q;
+  var eid = q.eids[q.idx];
+  var a = q.review ? q.ans[eid] : S.ans[eid];
+  if (a) return;
   var qq = getQ(eid);
   if (!qq) return;
   var ch = qq.opts[i][0];
   var ok = (ch === qq.ans);
-  S.ans[eid] = { ch: ch, ok: ok, ts: Date.now() };
-  if (!ok && S.wrong.indexOf(eid) < 0) S.wrong.push(eid);
+  var rec = { ch: ch, ok: ok, ts: Date.now() };
+  if (!ok) bumpWrong(eid);
+  if (q.review) {
+    q.ans[eid] = rec;
+    if (ok) {
+      if (q.review === 'wrong') {
+        var wi = S.wrong.indexOf(eid);
+        if (wi >= 0) { S.wrong.splice(wi, 1); markList('wrong', eid); }
+      } else if (q.review === 'uncertaint') {
+        var ui = S.uncertain.indexOf(eid);
+        if (ui >= 0) { S.uncertain.splice(ui, 1); markList('uncertain', eid); }
+      }
+    }
+  } else {
+    S.ans[eid] = rec;
+    if (S.tombs) delete S.tombs[eid];
+    if (!ok && S.wrong.indexOf(eid) < 0) { S.wrong.push(eid); markList('wrong', eid); }
+  }
   save(); render();
   if (ok) {
     if (autoNextTimer) clearTimeout(autoNextTimer);
@@ -283,12 +369,14 @@ function toggleCollect() {
   var eid = curEid(); if (eid == null) return;
   var i = S.collect.indexOf(eid);
   if (i >= 0) S.collect.splice(i, 1); else S.collect.push(eid);
+  markList('collect', eid);
   save(); render();
 }
 function toggleUncertain() {
   var eid = curEid(); if (eid == null) return;
   var i = S.uncertain.indexOf(eid);
   if (i >= 0) S.uncertain.splice(i, 1); else S.uncertain.push(eid);
+  markList('uncertain', eid);
   save(); render();
 }
 
@@ -319,10 +407,10 @@ function renderQuestion() {
   var eid = q.eids[q.idx];
   var qq = getQ(eid);
   if (!qq) { main.innerHTML = '<div class="empty">题目不存在</div>'; return; }
-  var a = S.ans[eid];
+  var a = q.review ? (q.ans[eid] || null) : S.ans[eid];
   var recite = !!S.recite;
 
-  var h = '<div class="qhead"><button class="btn small" onclick="backToList()">← 返回列表</button><span class="qtitle">' + esc(q.title) + (recite ? ' · 背题' : '') + '</span><span class="qcount">第 ' + (q.idx + 1) + ' / ' + q.eids.length + ' 题</span></div>';
+  var h = '<div class="qhead"><button class="btn small" onclick="backToList()">← 返回列表</button><span class="qtitle">' + esc(q.title) + (q.review ? ' · 重做' : '') + (recite ? ' · 背题' : '') + '</span><span class="qcount">第 ' + (q.idx + 1) + ' / ' + q.eids.length + ' 题</span></div>';
   h += '<div class="panel">';
   h += '<div class="qstem">' + esc(qq.stem) + '</div>';
   if (qq.simg && qq.simg.length) h += qq.simg.map(function (u) { return '<img class="qimg" src="' + esc(u) + '" alt="">'; }).join('');
@@ -338,7 +426,10 @@ function renderQuestion() {
   h += '</div>';
 
   if (a) {
-    h += '<div class="result ' + (a.ok ? 'ok' : 'bad') + '">' + (a.ok ? '✓ 回答正确，1 秒后自动下一题' : ('✗ 回答错误，正确答案：' + esc(qq.ans))) + '</div>';
+    var okText = '✓ 回答正确，1 秒后自动下一题';
+    if (a.ok && q.review === 'wrong') okText = '✓ 回答正确，已移出错题本，1 秒后自动下一题';
+    else if (a.ok && q.review === 'uncertaint') okText = '✓ 回答正确，已移出不确定题，1 秒后自动下一题';
+    h += '<div class="result ' + (a.ok ? 'ok' : 'bad') + '">' + (a.ok ? okText : ('✗ 回答错误，正确答案：' + esc(qq.ans))) + '</div>';
     if (qq.ana) h += '<div class="analysis"><b>解析</b>\n' + esc(qq.ana) + '</div>';
     if (qq.aimg && qq.aimg.length) h += qq.aimg.map(function (u) { return '<img class="qimg" src="' + esc(u) + '" alt="">'; }).join('');
   } else if (recite) {
@@ -360,7 +451,7 @@ function renderQuestion() {
   h += '<div class="swipe-hint">← 左右滑动可翻页 →</div>';
   h += '<details' + (window.innerWidth < 768 ? '' : ' open') + '><summary>答题卡</summary><div class="answer-card">';
   for (var j = 0; j < q.eids.length; j++) {
-    var e2 = q.eids[j]; var aa = S.ans[e2];
+    var e2 = q.eids[j]; var aa = q.review ? q.ans[e2] : S.ans[e2];
     var cc = 'cell' + (aa ? (aa.ok ? ' ok' : ' bad') : '') + (j === q.idx ? ' cur' : '');
     h += '<span class="' + cc + '" onclick="gotoIdx(' + j + ')">' + (j + 1) + '</span>';
   }
@@ -443,8 +534,9 @@ function submitExam() {
     if (ch) {
       var ok = (ch === getQ(eid).ans);
       S.ans[eid] = { ch: ch, ok: ok, ts: Date.now() };
+      if (S.tombs) delete S.tombs[eid];
       if (ok) right++;
-      else if (S.wrong.indexOf(eid) < 0) S.wrong.push(eid);
+      else { bumpWrong(eid); if (S.wrong.indexOf(eid) < 0) { S.wrong.push(eid); markList('wrong', eid); } }
     }
   });
   ex.result = { right: right, total: ex.eids.length, score: Math.round(right / ex.eids.length * 100) };
@@ -455,7 +547,7 @@ function reviewWrong() {
   var ex = view.exam; if (!ex || !ex.result) return;
   var wrong = ex.eids.filter(function (e) { return ex.answers[e] !== getQ(e).ans; });
   if (!wrong.length) { alert('没有错题'); return; }
-  view = { mode: view.mode, q: { eids: wrong, idx: 0, title: '错题回顾 · ' + ex.title } };
+  view = { mode: view.mode, q: { eids: wrong, idx: 0, title: '错题回顾 · ' + ex.title, review: 'wrong', ans: {} } };
   render(); window.scrollTo(0, 0);
 }
 function backFromExam() { clearInterval(timer); view = { mode: view.mode }; render(); }
@@ -565,6 +657,11 @@ function importProgress(el) {
       if (!st || typeof st !== 'object' || !st.ans || typeof st.ans !== 'object') throw new Error('文件格式不对');
       var n = Object.keys(st.ans).length;
       if (!confirm('将导入 ' + n + ' 条答题记录，并覆盖当前进度/错题/收藏/不确定题。继续？')) { el.value = ''; return; }
+      var oldWc = S.wrongCnt || {};
+      var newWc = (st.wrongCnt && typeof st.wrongCnt === 'object') ? st.wrongCnt : {};
+      var mwc = {};
+      Object.keys(oldWc).forEach(function (k) { mwc[k] = oldWc[k]; });
+      Object.keys(newWc).forEach(function (k) { var v = newWc[k] || 0; if (v > (mwc[k] || 0)) mwc[k] = v; });
       S = {
         cid: (st.cid === '20' || st.cid === '21' || st.cid === '24') ? st.cid : S.cid,
         ans: st.ans || {},
@@ -573,7 +670,10 @@ function importProgress(el) {
         uncertain: Array.isArray(st.uncertain) ? st.uncertain : [],
         seeded: st.seeded || S.seeded,
         mustOnly: !!st.mustOnly,
-        recite: !!st.recite
+        recite: !!st.recite,
+        marks: (st.marks && typeof st.marks === 'object') ? st.marks : {},
+        tombs: (st.tombs && typeof st.tombs === 'object') ? st.tombs : {},
+        wrongCnt: mwc
       };
       save(); render();
       alert('已导入：' + n + ' 条答题记录');
@@ -581,6 +681,171 @@ function importProgress(el) {
     el.value = '';
   };
   rd.readAsText(f);
+}
+
+/* ---------- GitHub 云存档（自动同步） ---------- */
+var GH_OWNER = 'frankzhajitui', GH_REPO = 'aviation-quiz', GH_BRANCH = 'main', GH_PATH = 'sync/progress.json';
+var GH_TOKEN_KEY = 'fy_gh_token';
+var cloudTimer = null, cloudBusy = false, cloudAgain = false, cloudApplying = false, cloudMsg = '';
+
+function ghToken() { try { return localStorage.getItem(GH_TOKEN_KEY) || ''; } catch (e) { return ''; } }
+function setCloudStatus(msg) { cloudMsg = msg || ''; var el = document.getElementById('cloudStatus'); if (el) el.textContent = cloudMsg; }
+function saveGhToken() {
+  var el = document.getElementById('ghTokenInput');
+  var v = el ? el.value.trim() : '';
+  try { if (v) localStorage.setItem(GH_TOKEN_KEY, v); else localStorage.removeItem(GH_TOKEN_KEY); } catch (e) {}
+  if (v) { setCloudStatus('令牌已保存，正在同步…'); scheduleCloudSync(0); }
+  else setCloudStatus('令牌已清除。');
+}
+function clearGhToken() {
+  var el = document.getElementById('ghTokenInput'); if (el) el.value = '';
+  try { localStorage.removeItem(GH_TOKEN_KEY); } catch (e) {}
+  if (cloudTimer) { clearTimeout(cloudTimer); cloudTimer = null; }
+  setCloudStatus('令牌已清除。');
+}
+function b64enc(s) {
+  var b = new TextEncoder().encode(s), bin = '';
+  for (var i = 0; i < b.length; i++) bin += String.fromCharCode(b[i]);
+  return btoa(bin);
+}
+function b64dec(s) {
+  var bin = atob(String(s).replace(/\s/g, ''));
+  var b = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(b);
+}
+function ghCloudUrl() { return 'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + GH_PATH; }
+function ghErrFail(r) {
+  return r.json().catch(function () { return {}; }).then(function (j) {
+    throw new Error((j && j.message ? j.message : ('HTTP ' + r.status)) + '（' + r.status + '）');
+  });
+}
+
+function stableStr(v) {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return '[' + v.map(stableStr).join(',') + ']';
+  var ks = Object.keys(v).sort(), out = [];
+  for (var i = 0; i < ks.length; i++) out.push(JSON.stringify(ks[i]) + ':' + stableStr(v[ks[i]]));
+  return '{' + out.join(',') + '}';
+}
+function cleanMarks(m) {
+  var out = {};
+  if (m && typeof m === 'object') Object.keys(m).forEach(function (k) {
+    if (m[k] && typeof m[k] === 'object' && Object.keys(m[k]).length) out[k] = m[k];
+  });
+  return out;
+}
+function syncSig(s) {
+  return stableStr({ a: s.ans || {}, w: s.wrong || [], c: s.collect || [], u: s.uncertain || [], mk: cleanMarks(s.marks || {}), tb: s.tombs || {}, wc: s.wrongCnt || {} });
+}
+function markList(kind, eid, ts) {
+  if (!S.marks) S.marks = {};
+  if (!S.marks[kind]) S.marks[kind] = {};
+  S.marks[kind][eid] = ts || Date.now();
+}
+function tombAns(eid, ts) { if (!S.tombs) S.tombs = {}; S.tombs[eid] = ts || Date.now(); }
+
+function mergeListState(kind, remoteList, remoteMarks) {
+  var lm = (S.marks && S.marks[kind]) || {};
+  var rm = remoteMarks || {};
+  var localSet = {}, remoteSet = {}, pool = {};
+  (S[kind] || []).forEach(function (e) { localSet[e] = 1; pool[e] = 1; });
+  (remoteList || []).forEach(function (e) { remoteSet[e] = 1; pool[e] = 1; });
+  Object.keys(lm).forEach(function (e) { pool[e] = 1; });
+  Object.keys(rm).forEach(function (e) { pool[e] = 1; });
+  var out = [], outMarks = {};
+  Object.keys(pool).forEach(function (k) {
+    var e = Number(k), lt = lm[k] || 0, rt = rm[k] || 0;
+    var inc;
+    if (lt > rt) inc = !!localSet[e];
+    else if (rt > lt) inc = !!remoteSet[e];
+    else inc = !!(localSet[e] || remoteSet[e]);
+    if (inc) out.push(e);
+    var mx = Math.max(lt, rt);
+    if (mx) outMarks[k] = mx;
+  });
+  S[kind] = out;
+  if (!S.marks) S.marks = {};
+  S.marks[kind] = outMarks;
+}
+
+function mergeRemoteState(rs) {
+  var added = 0, updated = 0;
+  if (!S.tombs) S.tombs = {};
+  var rtb = rs.tombs || {};
+  Object.keys(rtb).forEach(function (k) { var t = rtb[k] || 0; if (t > (S.tombs[k] || 0)) S.tombs[k] = t; });
+  var rwc = rs.wrongCnt || {};
+  if (!S.wrongCnt) S.wrongCnt = {};
+  Object.keys(rwc).forEach(function (k) { var c = rwc[k] || 0; if (c > (S.wrongCnt[k] || 0)) S.wrongCnt[k] = c; });
+  for (var k in rs.ans) {
+    var rr = rs.ans[k]; if (!rr || typeof rr !== 'object') continue;
+    var ll = S.ans[k];
+    if (!ll) {
+      if (S.tombs[k] && S.tombs[k] > (rr.ts || 0)) continue;
+      S.ans[k] = { ch: rr.ch, ok: !!rr.ok, ts: rr.ts || 0 }; added++;
+    } else if ((rr.ts || 0) > (ll.ts || 0)) { S.ans[k] = { ch: rr.ch, ok: !!rr.ok, ts: rr.ts || 0 }; updated++; }
+  }
+  mergeListState('wrong', rs.wrong || [], rs.marks && rs.marks.wrong);
+  mergeListState('collect', rs.collect || [], rs.marks && rs.marks.collect);
+  mergeListState('uncertain', rs.uncertain || [], rs.marks && rs.marks.uncertain);
+  return { added: added, updated: updated };
+}
+
+function scheduleCloudSync(delay) {
+  if (!ghToken()) return;
+  if (cloudTimer) clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(function () { cloudTimer = null; cloudSync(); }, delay == null ? 2500 : delay);
+}
+
+function cloudSync() {
+  var t = ghToken();
+  if (!t) return;
+  if (cloudBusy) { cloudAgain = true; return; }
+  cloudBusy = true;
+  var hdr = { Authorization: 'Bearer ' + t, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
+  var attempt = 0;
+
+  function done(msg) {
+    cloudBusy = false;
+    if (msg) setCloudStatus(msg);
+    if (cloudAgain) { cloudAgain = false; scheduleCloudSync(200); }
+  }
+
+  function step() {
+    attempt++;
+    fetch(ghCloudUrl() + '?ref=' + GH_BRANCH + '&t=' + Date.now(), { headers: hdr, cache: 'no-store' })
+      .then(function (r) {
+        if (r.status === 404) return null;
+        if (!r.ok) return ghErrFail(r);
+        return r.json();
+      })
+      .then(function (info) {
+        var remote = null;
+        if (info) { try { var p = JSON.parse(b64dec(info.content || '')); remote = p && p.state ? p.state : p; } catch (e) { remote = null; } }
+        var before = syncSig(S);
+        if (remote && remote.ans && typeof remote.ans === 'object') mergeRemoteState(remote);
+        var after = syncSig(S);
+        if (after !== before) {
+          cloudApplying = true; save(); cloudApplying = false;
+          var sy = (typeof window.scrollY === 'number') ? window.scrollY : 0;
+          render();
+          if (window.scrollTo) window.scrollTo(0, sy);
+        }
+        var needPush = !info || after !== syncSig(remote || {});
+        if (!needPush) { done('✓ 已与云端同步 ' + new Date().toLocaleTimeString()); return; }
+        var payload = { app: 'aviation-quiz', kind: 'progress', version: 1, exportedAt: new Date().toISOString(), state: S };
+        var body = { message: 'Auto sync progress (' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC)', content: b64enc(JSON.stringify(payload)), branch: GH_BRANCH };
+        if (info && info.sha) body.sha = info.sha;
+        return fetch(ghCloudUrl(), { method: 'PUT', headers: hdr, body: JSON.stringify(body) })
+          .then(function (r2) {
+            if (r2.status === 409 && attempt < 3) { return step(); }
+            if (!r2.ok) return ghErrFail(r2);
+            return r2.json().then(function () { done('✓ 已同步到云端 ' + new Date().toLocaleTimeString()); });
+          });
+      })
+      .catch(function (e) { done('云同步失败：' + (e && e.message || e)); });
+  }
+  step();
 }
 
 /* ---------- 设置 / 深色模式 / 重置 ---------- */
@@ -596,15 +861,21 @@ function toggleTheme() {
   try { localStorage.setItem('fy_theme', t); } catch (e) {}
   applyTheme(t); updateThemeBtn();
 }
-function openSettings() { var m = document.getElementById('settingsMask'); if (m) m.style.display = 'flex'; updateThemeBtn(); }
+function openSettings() {
+  var m = document.getElementById('settingsMask'); if (m) m.style.display = 'flex';
+  updateThemeBtn();
+  var ti = document.getElementById('ghTokenInput'); if (ti) ti.value = ghToken();
+  var cs = document.getElementById('cloudStatus'); if (cs) cs.textContent = cloudMsg;
+}
 function closeSettings() { var m = document.getElementById('settingsMask'); if (m) m.style.display = 'none'; }
 
 function resetSessionBySet(set, label) {
   if (!confirm('确定重置「' + label + '」的学习进度吗？\n该范围的答题记录、错题、收藏、不确定题会被清空。')) return false;
-  Object.keys(S.ans).forEach(function (k) { if (set.has(Number(k))) delete S.ans[k]; });
-  S.wrong = S.wrong.filter(function (e) { return !set.has(e); });
-  S.collect = S.collect.filter(function (e) { return !set.has(e); });
-  S.uncertain = S.uncertain.filter(function (e) { return !set.has(e); });
+  var now = Date.now();
+  Object.keys(S.ans).forEach(function (k) { if (set.has(Number(k))) { delete S.ans[k]; tombAns(Number(k), now); } });
+  ['wrong', 'collect', 'uncertain'].forEach(function (kind) {
+    S[kind] = S[kind].filter(function (e) { if (set.has(e)) { markList(kind, e, now); return false; } return true; });
+  });
   save(); render();
   return true;
 }
@@ -631,3 +902,6 @@ function resetSection(sid) {
 applyTheme(currentTheme());
 render();
 loadNotesFor(S.cid).then(function () { render(); });
+if (ghToken()) scheduleCloudSync(400);
+document.addEventListener('visibilitychange', function () { if (!document.hidden && ghToken()) scheduleCloudSync(300); });
+if (window.addEventListener) window.addEventListener('focus', function () { if (ghToken()) scheduleCloudSync(300); });
