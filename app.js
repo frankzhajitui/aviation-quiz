@@ -791,6 +791,15 @@ function mergeRemoteState(rs) {
   return { added: added, updated: updated };
 }
 
+function manualCloudSave() {
+  var el = document.getElementById('ghTokenInput');
+  if (el) { var v = el.value.trim(); if (v) { try { localStorage.setItem(GH_TOKEN_KEY, v); } catch (e) {} } }
+  if (!ghToken()) { setCloudStatus('请先填写 GitHub Token'); return; }
+  if (cloudTimer) { clearTimeout(cloudTimer); cloudTimer = null; }
+  setCloudStatus('正在同步…');
+  cloudSync();
+}
+
 function scheduleCloudSync(delay) {
   if (!ghToken()) return;
   if (cloudTimer) clearTimeout(cloudTimer);

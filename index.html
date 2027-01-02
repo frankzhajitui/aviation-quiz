@@ -35,6 +35,7 @@
     <h4>GitHub 云存档（自动同步）</h4>
     <div class="set-row" style="border-bottom:0;padding-bottom:2px"><span>访问令牌（Token）</span><button class="btn small" onclick="clearGhToken()">清除令牌</button></div>
     <input id="ghTokenInput" class="gh-input" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_… 或 github_pat_…" onchange="saveGhToken()">
+    <div class="set-actions" style="margin:6px 0 4px"><button class="btn small primary" onclick="manualCloudSave()" title="立即同步一次（合并并上传）">手动保存</button></div>
     <div id="cloudStatus" class="muted"></div>
     <h4>按科目重置进度</h4>
     <p class="tip">章节练习列表的每个章节卡片上，还有「重置本章」按钮。</p>
